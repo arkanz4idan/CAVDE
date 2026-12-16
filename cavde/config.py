@@ -45,13 +45,37 @@ class Config:
 
     dropout: float = 0.1
 
+    use_sdpa: bool = True
+
+    causal_attention: bool = True
+
+    activation_checkpointing: bool = True
+
     max_sequence_length: int = 256
 
     # =========================
     # TRAINING
     # =========================
 
-    batch_size: int = 32
+    batch_size: int = 4
+
+    gradient_accumulation_steps: int = 8
+
+    stream_dataset: bool = True
+
+    dataloader_workers: int = 0
+
+    dataloader_prefetch_factor: int = 2
+
+    pin_memory: bool = False
+
+    optimizer_type: str = "adamw"
+
+    training_precision: str = "fp32"
+
+    inference_precision: str = "fp32"
+
+    inference_quantization: str = "none"
 
     learning_rate: float = 3e-4
 
@@ -73,11 +97,10 @@ class Config:
     # DEVICE
     # =========================
 
-    device: str = (
-        "cuda"
-        if torch.cuda.is_available()
-        else "cpu"
-    )
+    device: str = "auto"
+
+    allow_cpu_fallback: bool = True
+
 
     # =========================
     # RANDOM

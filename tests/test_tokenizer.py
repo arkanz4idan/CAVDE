@@ -1,41 +1,27 @@
+import tempfile
+import unittest
 from pathlib import Path
 
-from cavde.vocabulary import Vocabulary
 from cavde.tokenizers.simple import SimpleTokenizer
+from cavde.vocabulary import Vocabulary
 
 
-vocab = Vocabulary()
+class TestTokenizer(unittest.TestCase):
+    def test_encode_decode_and_vocab_round_trip(self):
+        vocab = Vocabulary()
+        vocab.add_text("halo dunia")
+        vocab.build()
+        tokenizer = SimpleTokenizer(vocab)
+        encoded = tokenizer.encode("halo dunia")
+        self.assertEqual(tokenizer.decode(encoded), "halo dunia")
 
-vocab.add_text("Halo Dunia!")
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "vocab.json"
+            vocab.save(path)
+            restored = Vocabulary()
+            restored.load(path)
+            self.assertEqual(restored.token_to_id, vocab.token_to_id)
 
-vocab.add_text("Aku adalah CAVDE.")
 
-vocab.build()
-
-tokenizer = SimpleTokenizer(vocab)
-
-ids = tokenizer.encode(
-    "Halo dunia!"
-)
-
-print("Encoded:", ids)
-
-print(
-    "Decoded:",
-    tokenizer.decode(ids),
-)
-
-vocab.save(
-    Path("checkpoints/test_vocab.json")
-)
-
-loaded = Vocabulary()
-
-loaded.load(
-    Path("checkpoints/test_vocab.json")
-)
-
-print(
-    "Loaded Size:",
-    loaded.vocab_size,
-)
+if __name__ == "__main__":
+    unittest.main()

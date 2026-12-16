@@ -1,56 +1,63 @@
-from cavde.factory import (
-    create_model,
-    create_tokenizer,
-)
+import unittest
+
+import torch
+import torch.nn as nn
 
 from cavde.generation import GreedyGenerator
+from cavde.tokenizers.simple import SimpleTokenizer
+from cavde.vocabulary import Vocabulary
 
 
-tokenizer = create_tokenizer()
+class DeterministicModel(nn.Module):
+    def __init__(self, vocab_size, answer_id, eos_id):
+        super().__init__()
+        self.anchor = nn.Parameter(torch.zeros(1))
+        self.vocab_size = vocab_size
+        self.answer_id = answer_id
+        self.eos_id = eos_id
 
-model = create_model(
-    vocab_size=max(
-        len(tokenizer),
-        4,
-    )
-)
+    def forward(self, input_ids):
+        batch, sequence = input_ids.shape
+        logits = torch.full(
+            (batch, sequence, self.vocab_size),
+            -20.0,
+            device=input_ids.device,
+        )
+        token = self.answer_id if sequence == 2 else self.eos_id
+        logits[:, -1, token] = 20.0
+        return logits
 
-generator = GreedyGenerator(
-    model,
-    tokenizer,
-    temperature=1.0,
-)
 
-print()
+class TestGeneration(unittest.TestCase):
+    def _tokenizer(self):
+        vocab = Vocabulary()
+        vocab.add_text("prompt answer")
+        vocab.build()
+        return SimpleTokenizer(vocab)
 
-print("=" * 40)
-print(" Greedy Search")
-print("=" * 40)
+    def test_generates_answer_then_stops_at_eos(self):
+        tokenizer = self._tokenizer()
+        model = DeterministicModel(
+            len(tokenizer.vocab),
+            tokenizer.vocab.token_to_id["answer"],
+            tokenizer.vocab.token_to_id["<EOS>"],
+        )
+        generator = GreedyGenerator(model, tokenizer, max_new_tokens=4)
+        self.assertEqual(generator.generate("prompt"), "answer")
 
-tests = [
+    def test_runtime_failure_has_inference_device_context(self):
+        class FailingModel(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.anchor = nn.Parameter(torch.zeros(1))
 
-    (1.0, None, None),
+            def forward(self, input_ids):
+                raise RuntimeError("simulated out of memory")
 
-    (1.0, 5, None),
+        generator = GreedyGenerator(FailingModel(), self._tokenizer())
+        with self.assertRaisesRegex(RuntimeError, "Inference failed on device cpu"):
+            generator.generate("prompt")
 
-    (1.0, None, 0.90),
 
-    (1.0, 5, 0.90),
-
-]
-
-for temperature, top_k, top_p in tests:
-
-    generator.temperature = temperature
-    generator.top_k = top_k
-    generator.top_p = top_p
-
-    print()
-
-    print(
-        f"T={temperature}  K={top_k}  P={top_p}"
-    )
-
-    print(
-        generator.generate("halo")
-    )
+if __name__ == "__main__":
+    unittest.main()

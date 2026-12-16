@@ -14,6 +14,8 @@ class TransformerBlock(nn.Module):
         heads,
         ff,
         dropout,
+        use_sdpa: bool = True,
+        causal_attention: bool = True,
     ):
 
         super().__init__()
@@ -25,6 +27,10 @@ class TransformerBlock(nn.Module):
             heads,
 
             dropout,
+
+            use_sdpa=use_sdpa,
+
+            causal_attention=causal_attention,
 
         )
 

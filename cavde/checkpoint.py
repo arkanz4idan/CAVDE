@@ -149,17 +149,27 @@ class Checkpoint:
         model,
         optimizer=None,
         scheduler=None,
+        mmap: bool = True,
+        assign: bool = False,
     ):
 
         path = self.directory / filename
 
+        if assign and optimizer is not None:
+            raise ValueError(
+                "assign=True requires creating the optimizer after loading the model."
+            )
+
         checkpoint = torch.load(
             path,
             map_location="cpu",
+            mmap=mmap,
+            weights_only=True,
         )
 
         model.load_state_dict(
-            checkpoint["model"]
+            checkpoint["model"],
+            assign=assign,
         )
 
         if (
@@ -189,6 +199,10 @@ class Checkpoint:
 
         scheduler=None,
 
+        mmap: bool = True,
+
+        assign: bool = False,
+
     ):
 
         return self.load(
@@ -200,6 +214,10 @@ class Checkpoint:
             optimizer=optimizer,
 
             scheduler=scheduler,
+
+            mmap=mmap,
+
+            assign=assign,
 
         )
     

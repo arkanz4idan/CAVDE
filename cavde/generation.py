@@ -21,6 +21,10 @@ class GreedyGenerator:
         self.temperature = temperature
         self.top_k = top_k
         self.top_p = top_p
+        try:
+            self.device = next(self.model.parameters()).device
+        except StopIteration:
+            self.device = torch.device('cpu')
 
     @torch.no_grad()
     def generate(
@@ -42,9 +46,15 @@ class GreedyGenerator:
             x = torch.tensor(
                 [tokens],
                 dtype=torch.long,
+                device=self.device,
             )
 
-            logits = self.model(x)
+            try:
+                logits = self.model(x)
+            except RuntimeError as error:
+                raise RuntimeError(
+                    f"Inference failed on device {self.device}: {error}"
+                ) from error
 
             logits = logits[0, -1]
 
@@ -126,6 +136,7 @@ class GreedyGenerator:
 
             tokens.append(next_token)
 
+        # Return only newly generated tokens, not the prompt.
         return self.tokenizer.decode(
-            tokens[1:]
+            tokens[1 + len(ids):]
         )

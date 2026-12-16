@@ -58,6 +58,7 @@ class Trainer:
                 loss = self.engine.train_batch(
                     batch["input_ids"],
                     batch["labels"],
+                    batch.get("attention_mask"),
                 )
 
                 total_loss += loss
@@ -65,6 +66,8 @@ class Trainer:
                 progress.set_postfix(
                     loss=f"{loss:.4f}"
                 )
+
+            self.engine.flush_gradients()
 
             average = total_loss / len(
                 self.dataloader

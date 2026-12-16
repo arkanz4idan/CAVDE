@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 
 
-CHECKPOINT = Path("checkpoints/latest.pt")
+CHECKPOINT = Path("checkpoints/last.pt")
 
 EXPORT_DIR = Path("models")
 

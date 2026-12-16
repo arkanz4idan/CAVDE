@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import torch
 import torch.nn as nn
+from torch.utils.checkpoint import checkpoint
 
 from .embedding import TokenEmbedding
 from .layers import TransformerBlock
@@ -29,9 +31,17 @@ class CAVDEModel(BaseModel):
 
         max_length: int,
 
+        use_sdpa: bool = True,
+
+        causal_attention: bool = True,
+
+        activation_checkpointing: bool = False,
+
     ):
 
         super().__init__()
+
+        self.activation_checkpointing = activation_checkpointing
 
         self.embedding = TokenEmbedding(
 
@@ -62,6 +72,10 @@ class CAVDEModel(BaseModel):
                     feed_forward,
 
                     dropout,
+
+                    use_sdpa=use_sdpa,
+
+                    causal_attention=causal_attention,
 
                 )
 
@@ -101,13 +115,19 @@ class CAVDEModel(BaseModel):
 
         for block in self.blocks:
 
-            x = block(
-
-                x,
-
-                mask,
-
-            )
+            if (
+                self.activation_checkpointing
+                and self.training
+                and torch.is_grad_enabled()
+            ):
+                x = checkpoint(
+                    block,
+                    x,
+                    mask,
+                    use_reentrant=False,
+                )
+            else:
+                x = block(x, mask)
 
         x = self.norm(x)
 

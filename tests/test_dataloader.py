@@ -1,58 +1,81 @@
-from cavde.data.reader import DatasetReader
-from cavde.data.conversation import ConversationDataset
-from cavde.data.dataloader import create_dataloader
-from cavde.factory import create_tokenizer
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from cavde.data.dataset import ConversationDataset
+from cavde.factory import create_dataloader
+from cavde.tokenizers.simple import SimpleTokenizer
+from cavde.vocabulary import Vocabulary
 
 
-reader = DatasetReader("datasets/chat.txt")
+class TestConversationDataLoader(unittest.TestCase):
+    def _make_tokenizer(self, rows):
+        vocab = Vocabulary()
+        for row in rows:
+            vocab.add_text(row["input"])
+            vocab.add_text(row["output"])
+        vocab.build()
+        return SimpleTokenizer(vocab)
 
-samples = list(reader)
+    def test_jsonl_dataset_and_batch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "samples.jsonl"
+            rows = [
+                {"input": "hello", "output": "world"},
+                {"input": "good morning", "output": "good day"},
+            ]
+            path.write_text(
+                "".join(json.dumps(x) + "\n" for x in rows),
+                encoding="utf-8",
+            )
 
-tokenizer = create_tokenizer()
+            tokenizer = self._make_tokenizer(rows)
+            dataset = ConversationDataset(path, tokenizer, lazy=True)
+            eager = ConversationDataset(path, tokenizer, lazy=False)
+            self.assertTrue(dataset.lazy)
+            self.assertFalse(eager.lazy)
+            self.assertEqual(dataset[0], eager[0])
+            loader = create_dataloader(dataset, batch_size=2, shuffle=False)
+            batch = next(iter(loader))
 
-dataset = ConversationDataset(
-    samples,
-    tokenizer,
-)
+            self.assertEqual(len(dataset), 2)
+            self.assertEqual(tuple(batch["input_ids"].shape[:1]), (2,))
+            self.assertEqual(batch["input_ids"].shape, batch["labels"].shape)
+            self.assertEqual(batch["attention_mask"].shape, batch["input_ids"].shape)
 
-loader = create_dataloader(
-    dataset,
-    batch_size=2,
-)
+    def test_long_sample_is_truncated_to_model_limit_in_lazy_and_eager_modes(self):
+        rows = [{
+            "input": "one two three four five six seven eight nine ten",
+            "output": "alpha beta gamma delta epsilon zeta eta theta",
+        }]
 
-batch = next(iter(loader))
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "long.jsonl"
+            path.write_text(
+                json.dumps(rows[0]) + "\n",
+                encoding="utf-8",
+            )
+            tokenizer = self._make_tokenizer(rows)
+            eos_id = tokenizer.vocab.token_to_id["<EOS>"]
+            sep_id = tokenizer.vocab.token_to_id["<SEP>"]
 
-print(batch)
+            for lazy in (True, False):
+                with self.subTest(lazy=lazy):
+                    dataset = ConversationDataset(
+                        path,
+                        tokenizer,
+                        lazy=lazy,
+                        max_length=8,
+                    )
+                    sample = dataset[0]
 
-print()
+                    self.assertEqual(len(sample["input_ids"]), 8)
+                    self.assertEqual(len(sample["labels"]), 8)
+                    self.assertEqual(len(sample["attention_mask"]), 8)
+                    self.assertEqual(sample["labels"][-1], eos_id)
+                    self.assertIn(sep_id, sample["labels"])
 
-print(batch["input_ids"].shape)
 
-print(batch["labels"].shape)
-
-print()
-print("Decoded Input :")
-print(
-    tokenizer.decode(
-        batch["input_ids"][0].tolist()
-    )
-)
-
-print()
-
-print("Decoded Label :")
-print(
-    tokenizer.decode(
-        batch["labels"][0].tolist()
-    )
-)
-
-print()
-
-print("Raw Input IDs :")
-print(batch["input_ids"][0].tolist())
-
-print()
-
-print("Raw Label IDs :")
-print(batch["labels"][0].tolist())
+if __name__ == "__main__":
+    unittest.main()

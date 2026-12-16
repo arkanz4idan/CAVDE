@@ -19,9 +19,11 @@ from cavde.factory import (
     create_model,
     create_optimizer,
     create_scheduler_instance,
-    create_tokenizer,
+    create_tokenizer_from_vocab,
     create_dataloader,
 )
+
+from cavde.factory import resolve_device
 
 SUPPORTED_DATASETS = (
     ".json",
@@ -75,9 +77,15 @@ def main() -> int:
     print("             CAVDE TRAINER")
     print("=" * 55)
 
-    print("[1/5] Loading tokenizer...")
+    runtime_device = resolve_device()
+    training_precision, precision_warning = runtime_device.resolve_precision(CONFIG.training_precision)
+    print(f"UGS Device : {runtime_device.info.name} ({runtime_device.info.backend})")
+    for message in runtime_device.selection.diagnostics:
+        print(f"UGS       : {message}")
+    if precision_warning:
+        print(f"Precision : {precision_warning}")
 
-    tokenizer = create_tokenizer()
+    print("[1/5] Scanning datasets and building vocabulary...")
 
     dataset_files = scan_datasets(Path("datasets"))
 
@@ -114,6 +122,9 @@ def main() -> int:
         print("No datasets found.")
 
     vocab.build()
+    tokenizer = create_tokenizer_from_vocab(vocab)
+    print(f"Vocabulary Size : {len(vocab)}")
+    print("      ✓ Tokenizer Ready")
     print()
 
     print("Building Dataset...")
@@ -123,6 +134,8 @@ def main() -> int:
         dataset_files,
 
         tokenizer,
+
+        lazy=CONFIG.stream_dataset,
 
     )
 
@@ -215,6 +228,8 @@ def main() -> int:
 
         criterion=criterion,
 
+        device=runtime_device.torch_device,
+
     )
 
     print("      ✓ Validator Ready")
@@ -230,6 +245,12 @@ def main() -> int:
         optimizer=optimizer,
 
         criterion=criterion,
+
+        device=runtime_device.torch_device,
+
+        gradient_accumulation_steps=CONFIG.gradient_accumulation_steps,
+
+        precision=training_precision,
 
     )
 
@@ -278,6 +299,7 @@ def main() -> int:
             )
 
             start_epoch = state["epoch"]
+            del state
 
             print(
                 f"Resume from epoch {start_epoch}"

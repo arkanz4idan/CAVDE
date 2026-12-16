@@ -1,69 +1,38 @@
-from cavde.data.reader import DatasetReader
-from cavde.data.conversation import ConversationDataset
-from cavde.data.dataloader import create_dataloader
-from cavde.validation import Validator
-from cavde.checkpoint import CheckpointManager
+import unittest
 
-from cavde.factory import (
-    create_loss_function,
-    create_model,
-    create_optimizer,
-    create_scheduler_instance,
-    create_tokenizer,
-)
+import torch
+import torch.nn as nn
+from torch.utils.data import DataLoader
 
+from cavde.data.collate import ConversationCollator
 from cavde.engine import TrainingEngine
 from cavde.trainer import Trainer
 
 
-reader = DatasetReader("datasets/chat.txt")
+class TinyModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.embedding = nn.Embedding(16, 8)
+        self.output = nn.Linear(8, 16)
 
-samples = list(reader)
+    def forward(self, input_ids, mask=None):
+        return self.output(self.embedding(input_ids))
 
-tokenizer = create_tokenizer()
 
-dataset = ConversationDataset(
-    samples,
-    tokenizer,
-)
+class TestTrainer(unittest.TestCase):
+    def test_runs_one_epoch(self):
+        samples = [
+            {"input_ids": [1, 2, 3], "labels": [2, 3, 4], "attention_mask": [1, 1, 1]},
+            {"input_ids": [4, 5], "labels": [5, 6], "attention_mask": [1, 1]},
+        ]
+        loader = DataLoader(samples, batch_size=2, collate_fn=ConversationCollator())
+        model = TinyModel()
+        optimizer = torch.optim.AdamW(model.parameters())
+        engine = TrainingEngine(model, optimizer, nn.CrossEntropyLoss(ignore_index=0))
+        trainer = Trainer(engine, loader, epochs=1)
+        trainer.train()
+        self.assertTrue(all(torch.isfinite(p).all() for p in model.parameters()))
 
-loader = create_dataloader(
-    dataset,
-    batch_size=2,
-)
 
-model = create_model(
-    vocab_size=max(len(tokenizer), 4)
-)
-
-optimizer = create_optimizer(model)
-
-criterion = create_loss_function()
-
-scheduler = create_scheduler_instance(
-    optimizer
-)
-
-engine = TrainingEngine(
-    model,
-    optimizer,
-    criterion,
-)
-
-validator = Validator(
-    model,
-    criterion,
-)
-
-checkpoint = CheckpointManager()
-
-trainer = Trainer(
-    engine,
-    loader,
-    scheduler=scheduler,
-    validator=validator,
-    checkpoint=checkpoint,
-    epochs=3,
-)
-
-trainer.train()
+if __name__ == "__main__":
+    unittest.main()

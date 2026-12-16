@@ -1,71 +1,53 @@
-from cavde.data.conversation import ConversationDataset
-from cavde.data.dataloader import create_dataloader
-from cavde.data.reader import DatasetReader
+import unittest
 
-from cavde.engine import TrainingEngine
-from cavde.factory import (
-    create_loss_function,
-    create_model,
-    create_optimizer,
-    create_scheduler_instance,
-    create_tokenizer,
-)
+import torch
+import torch.nn as nn
+from torch.utils.data import DataLoader
 
-from cavde.validation import Validator
+from cavde.data.collate import ConversationCollator
+from cavde.validator import ValidationEngine
 
 
-reader = DatasetReader("datasets/chat.txt")
+class TinyModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.embedding = nn.Embedding(16, 8)
+        self.output = nn.Linear(8, 16)
 
-tokenizer = create_tokenizer()
+    def forward(self, input_ids, mask=None):
+        return self.output(self.embedding(input_ids))
 
-dataset = ConversationDataset(
-    reader,
-    tokenizer,
-)
 
-loader = create_dataloader(
-    dataset,
-    batch_size=2,
-)
+class TestValidationEngine(unittest.TestCase):
+    def test_returns_finite_loss(self):
+        samples = [
+            {"input_ids": [1, 2], "labels": [2, 3], "attention_mask": [1, 1]},
+            {"input_ids": [3], "labels": [4], "attention_mask": [1]},
+        ]
+        loader = DataLoader(samples, batch_size=2, collate_fn=ConversationCollator())
+        engine = ValidationEngine(TinyModel(), nn.CrossEntropyLoss(ignore_index=0))
+        loss = engine.validate(loader)
+        self.assertTrue(torch.isfinite(torch.tensor(loss)))
 
-model = create_model(
-    vocab_size=max(
-        len(tokenizer),
-        4,
-    )
-)
 
-optimizer = create_optimizer(
-    model
-)
+class TestValidationFailureHandling(unittest.TestCase):
+    def test_device_failure_restores_previous_training_mode(self):
+        class FailingModel(TinyModel):
+            def forward(self, input_ids, mask=None):
+                raise RuntimeError("simulated device loss")
 
-criterion = create_loss_function()
+        model = FailingModel().train()
+        samples = [
+            {"input_ids": [1, 2], "labels": [2, 3], "attention_mask": [1, 1]},
+        ]
+        loader = DataLoader(samples, batch_size=1, collate_fn=ConversationCollator())
+        engine = ValidationEngine(model, nn.CrossEntropyLoss(ignore_index=0))
 
-scheduler = create_scheduler_instance(
-    optimizer
-)
+        with self.assertRaisesRegex(RuntimeError, "Validation failed on device cpu"):
+            engine.validate(loader)
 
-engine = TrainingEngine(
-    model,
-    optimizer,
-    criterion,
-)
+        self.assertTrue(model.training)
 
-validator = Validator(
-    model,
-    criterion,
-)
 
-loss = validator.validate(
-    loader
-)
-
-print()
-
-print("=" * 40)
-print(" Validation")
-print("=" * 40)
-
-print(
-    f"Validation Loss : {loss:.6f}"
-)
+if __name__ == "__main__":
+    unittest.main()
